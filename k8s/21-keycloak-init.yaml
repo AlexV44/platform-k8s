@@ -1,0 +1,34 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: init
+          image: platform/keycloak:1.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef: { name: platform-secrets }
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              K() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+              until K config credentials --server http://keycloak:8080 --realm master \
+                    --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD"; do sleep 5; done
+              K create clients -r auth-realm -s clientId="$KEYCLOAK_LOGIN_CLIENT_ID" -s enabled=true \
+                -s publicClient=true -s directAccessGrantsEnabled=true || echo "login client exists"
+              K create clients -r auth-realm -s clientId="$KEYCLOAK_SERVICE_CLIENT_ID" -s enabled=true \
+                -s publicClient=false -s serviceAccountsEnabled=true -s standardFlowEnabled=false \
+                -s secret="$KEYCLOAK_SERVICE_CLIENT_SECRET" || echo "service client exists"
+              K create roles -r auth-realm -s name=internal || echo "role exists"
+              SA="service-account-$KEYCLOAK_SERVICE_CLIENT_ID"
+              K add-roles -r auth-realm --uusername "$SA" --cclientid realm-management \
+                --rolename manage-users --rolename view-users --rolename query-users
+              K add-roles -r auth-realm --uusername "$SA" --rolename internal
+              K add-roles -r auth-realm --rname default-roles-auth-realm --rolename user
