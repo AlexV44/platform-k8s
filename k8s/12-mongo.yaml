@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: payment-mongo
+spec:
+  serviceName: payment-mongo
+  replicas: 1
+  selector:
+    matchLabels: { app: payment-mongo }
+  template:
+    metadata:
+      labels: { app: payment-mongo }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: payment-mongo
+          image: mongo:7
+          ports:
+            - { name: mongo, containerPort: 27017 }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", 'mongosh --quiet --eval "db.adminCommand({ping:1}).ok" | grep -q 1']
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: 27017 }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data/db }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-mongo
+spec:
+  type: ClusterIP
+  selector: { app: payment-mongo }
+  ports:
+    - { name: mongo, port: 27017, targetPort: 27017 }
